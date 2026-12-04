@@ -67,8 +67,9 @@ Name clashes get a numbered suffix, such as `photo (1).jpg`.
   user manager. Plasma imports them at login; check with
   `systemctl --user show-environment | grep -E 'WAYLAND|DISPLAY'` if notifications never
   appear.
-- If `tailscale file get` fails (daemon down, operator unset) the unit retries every 30s
-  and says why in the journal.
+- If a download fails, the service stops and reports the error in a notification and
+  the journal. The error includes the location of any staged files for manual recovery.
+  After fixing the issue, run `systemctl --user restart taildrop-receive`.
 
 ## See also
 

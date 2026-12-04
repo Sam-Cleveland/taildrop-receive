@@ -1,11 +1,10 @@
 #!/bin/sh
-# Self-check: fake `tailscale`/`notify-send`, verify delivery and the collision branch.
+# Self-check: fake Taildrop delivery and failures without a daemon or desktop.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
-pid=
-trap 'kill ${pid:-} 2>/dev/null || true; rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/bin" "$tmp/down"
 printf 'hello\n' > "$tmp/payload.txt"
@@ -14,22 +13,35 @@ printf 'first duplicate\n' > "$tmp/down/payload (1).txt"
 
 cat > "$tmp/bin/tailscale" <<EOF
 #!/bin/sh
-# fake tailscale: hand over one file, then block like the real thing
-[ -e "$tmp/sent" ] && exec sleep 300
+printf 'get\n' >> "$tmp/calls"
+if [ -e "$tmp/sent" ]; then
+	cp "$tmp/payload.txt" "\$4/partial.txt"
+	echo 'write partial.txt: No space left on device' >&2
+	exit 1
+fi
 : > "$tmp/sent"
+cp "$tmp/payload.txt" "\$4/.hidden"
 cp "$tmp/payload.txt" "\$4"
 EOF
-printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/notify-send"
+cat > "$tmp/bin/notify-send" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$tmp/notifications"
+EOF
 chmod +x "$tmp/bin/tailscale" "$tmp/bin/notify-send"
 
-PATH="$tmp/bin:$PATH" TAILDROP_DIR="$tmp/down" "$here/taildrop-receive" &
-pid=$!
+export PATH="$tmp/bin:$PATH" TAILDROP_DIR="$tmp/down" XDG_STATE_HOME="$tmp/state"
 
-i=0
-while [ "$i" -lt 50 ] && [ ! -f "$tmp/down/payload (2).txt" ]; do
-	sleep 0.1
-	i=$((i + 1))
-done
+expect_pause() {
+	status=0
+	timeout 5 "$here/taildrop-receive" 2> "$tmp/journal" || status=$?
+	if [ "$status" -ne 78 ]; then
+		printf 'FAIL: expected pause status 78, got %s\n' "$status" >&2
+		cat "$tmp/journal" >&2
+		exit 1
+	fi
+}
+
+expect_pause
 
 if [ "$(cat "$tmp/down/payload.txt")" = original ] &&
 	[ "$(cat "$tmp/down/payload (1).txt")" = 'first duplicate' ] &&
@@ -40,3 +52,27 @@ else
 	ls -l "$tmp/down" >&2
 	exit 1
 fi
+
+cmp "$tmp/payload.txt" "$tmp/down/.hidden"
+cmp "$tmp/payload.txt" "$tmp/state"/taildrop-receive/incoming.*/partial.txt
+[ ! -e "$tmp/down/partial.txt" ]
+[ "$(wc -l < "$tmp/calls")" -eq 2 ]
+[ "$(grep -c 'Taildrop download failed' "$tmp/notifications")" -eq 1 ]
+grep -q 'write partial.txt: No space left on device' "$tmp/journal"
+grep -q 'write partial.txt: No space left on device' "$tmp/notifications"
+echo 'ok: failed batch stops, reports the original error, and keeps staged files'
+
+cat > "$tmp/bin/mv" <<'EOF'
+#!/bin/sh
+echo 'mv: Read-only file system' >&2
+exit 1
+EOF
+chmod +x "$tmp/bin/mv"
+rm "$tmp/sent" "$tmp/calls" "$tmp/notifications"
+export XDG_STATE_HOME="$tmp/move-state"
+expect_pause
+[ "$(wc -l < "$tmp/calls")" -eq 1 ]
+[ "$(grep -c 'Taildrop download failed' "$tmp/notifications")" -eq 1 ]
+grep -q 'Read-only file system' "$tmp/journal"
+cmp "$tmp/payload.txt" "$tmp/move-state"/taildrop-receive/incoming.*/payload.txt
+echo 'ok: destination move failure stops before another receive and preserves the file'

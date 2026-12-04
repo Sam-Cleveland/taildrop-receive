@@ -4,20 +4,39 @@
 set -u
 
 dest_dir="${TAILDROP_DIR:-$HOME/Downloads}"
-mkdir -p "$dest_dir" || exit 1
-stage=$(mktemp -d) || exit 1
-trap 'rm -rf "$stage"' EXIT
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/taildrop-receive"
+stage=
+
+pause_receiver() {
+	message=$1
+	if [ -n "$stage" ] && ! rmdir -- "$stage" 2>/dev/null; then
+		message="$message
+Check $stage for staged files. Some may be incomplete."
+	fi
+	message="$message
+After fixing the issue, run: systemctl --user restart taildrop-receive"
+	printf '%s\n' "$message" >&2
+	notify-send -a Taildrop -i dialog-error -- 'Taildrop download failed' "$message"
+	exit 78
+}
+
+if ! error=$(mkdir -p -- "$dest_dir" "$state_dir" 2>&1); then
+	pause_receiver "$error"
+fi
+if ! stage=$(mktemp -d -- "$state_dir/incoming.XXXXXXXX" 2>&1); then
+	error=$stage
+	stage=
+	pause_receiver "$error"
+fi
+trap 'rmdir -- "$stage" 2>/dev/null || true' EXIT
 
 while :; do
 	# --wait blocks until a file arrives, then drains the whole inbox into $stage.
-	if ! tailscale file get --wait "$stage"; then
-		echo "taildrop-receive: receive failed - is tailscaled up and" \
-			"operator set? (sudo tailscale set --operator=$USER)" >&2
-		sleep 30
-		continue
+	if ! error=$(tailscale file get --wait "$stage" 2>&1); then
+		pause_receiver "tailscale file get failed${error:+: $error}"
 	fi
 
-	for f in "$stage"/*; do
+	for f in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
 		[ -e "$f" ] || continue
 		base=${f##*/}
 		dest="$dest_dir/$base"
@@ -29,7 +48,9 @@ while :; do
 		while :; do
 			# mv -n can report success when the destination already exists.
 			if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
-				mv -nT -- "$f" "$dest" || continue 2
+				if ! error=$(mv -nT -- "$f" "$dest" 2>&1); then
+					pause_receiver "Could not save $dest${error:+: $error}"
+				fi
 				[ -e "$f" ] || break
 			fi
 			number=$((number + 1))
