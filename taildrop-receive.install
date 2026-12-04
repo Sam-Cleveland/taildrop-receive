@@ -1,0 +1,11 @@
+post_install() {
+	cat <<'EOF'
+taildrop-receive: two steps before it can receive files
+
+  sudo tailscale set --operator="$USER"     # let your user use `tailscale file get`
+  systemctl --user enable --now taildrop-receive
+
+Files land in ~/Downloads (override with TAILDROP_DIR).
+Logs: journalctl --user -u taildrop-receive -f
+EOF
+}

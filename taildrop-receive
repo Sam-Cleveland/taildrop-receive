@@ -1,0 +1,43 @@
+#!/bin/sh
+# Save incoming Taildrop files to ~/Downloads and offer to open the folder on them.
+# Needs the Tailscale operator set: sudo tailscale set --operator=$USER
+set -u
+
+dest_dir="${TAILDROP_DIR:-$HOME/Downloads}"
+mkdir -p "$dest_dir" || exit 1
+stage=$(mktemp -d) || exit 1
+trap 'rm -rf "$stage"' EXIT
+
+while :; do
+	# --wait blocks until a file arrives, then drains the whole inbox into $stage.
+	if ! tailscale file get --wait "$stage"; then
+		echo "taildrop-receive: receive failed - is tailscaled up and" \
+			"operator set? (sudo tailscale set --operator=$USER)" >&2
+		sleep 30
+		continue
+	fi
+
+	for f in "$stage"/*; do
+		[ -e "$f" ] || continue
+		base=${f##*/}
+		dest="$dest_dir/$base"
+		if [ -e "$dest" ]; then
+			case $base in
+			*.*) dest="$dest_dir/${base%.*}-$(date +%s).${base##*.}" ;;
+			*) dest="$dest_dir/$base-$(date +%s)" ;;
+			esac
+		fi
+		mv -n "$f" "$dest" || continue
+
+		# Backgrounded: notify-send blocks until the notification is dismissed.
+		(
+			action=$(notify-send -a "Taildrop" -i "document-save" \
+				-A "open=Open" "File received" "$base")
+			[ "${action:-}" = open ] || exit 0
+			if command -v dolphin >/dev/null 2>&1; then
+				exec dolphin --select "$dest"
+			fi
+			exec xdg-open "$(dirname "$dest")"
+		) &
+	done
+done

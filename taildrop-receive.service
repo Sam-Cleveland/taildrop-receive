@@ -1,0 +1,11 @@
+[Unit]
+Description=Taildrop receiver (saves to ~/Downloads, notifies with an Open action)
+Documentation=https://github.com/Sam-Cleveland/taildrop-receive
+
+[Service]
+ExecStart=@BINDIR@/taildrop-receive
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
