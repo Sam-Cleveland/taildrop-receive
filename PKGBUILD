@@ -10,7 +10,7 @@ install="$pkgname.install"
 depends=('tailscale' 'libnotify')
 optdepends=('dolphin: reveal the received file instead of just opening its folder')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('SKIP') # replace with updpkgsums output before submitting to the AUR
+sha256sums=('a131c4a625089d19a8bef71f4f61ca5efb07a9c37353253362990e02b0818f50')
 
 package() {
 	install -Dm755 "$srcdir/$pkgname-$pkgver/$pkgname" "$pkgdir/usr/bin/$pkgname"
