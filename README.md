@@ -54,7 +54,7 @@ files still arrive, but the notification appears only once you are logged in.
   Environment=TAILDROP_DIR=%h/Documents/taildrop
   ```
 
-Name clashes get a `-<epoch>` suffix, so nothing is ever overwritten.
+Name clashes get a numbered suffix, such as `photo (1).jpg`.
 
 ## Notes and limits
 

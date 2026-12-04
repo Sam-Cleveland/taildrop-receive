@@ -9,7 +9,8 @@ trap 'kill ${pid:-} 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/bin" "$tmp/down"
 printf 'hello\n' > "$tmp/payload.txt"
-: > "$tmp/down/payload.txt" # pre-existing file, forces the collision branch
+printf 'original\n' > "$tmp/down/payload.txt"
+printf 'first duplicate\n' > "$tmp/down/payload (1).txt"
 
 cat > "$tmp/bin/tailscale" <<EOF
 #!/bin/sh
@@ -25,13 +26,15 @@ PATH="$tmp/bin:$PATH" TAILDROP_DIR="$tmp/down" "$here/taildrop-receive" &
 pid=$!
 
 i=0
-while [ $i -lt 50 ] && ! ls "$tmp/down"/payload-*.txt >/dev/null 2>&1; do
+while [ "$i" -lt 50 ] && [ ! -f "$tmp/down/payload (2).txt" ]; do
 	sleep 0.1
 	i=$((i + 1))
 done
 
-if ls "$tmp/down"/payload-*.txt >/dev/null 2>&1; then
-	echo "ok: payload.txt kept, new file saved as $(cd "$tmp/down" && ls payload-*.txt)"
+if [ "$(cat "$tmp/down/payload.txt")" = original ] &&
+	[ "$(cat "$tmp/down/payload (1).txt")" = 'first duplicate' ] &&
+	cmp -s "$tmp/payload.txt" "$tmp/down/payload (2).txt"; then
+	echo 'ok: both existing files kept, new file saved as payload (2).txt'
 else
 	echo "FAIL: nothing delivered" >&2
 	ls -l "$tmp/down" >&2

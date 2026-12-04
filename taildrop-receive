@@ -21,18 +21,25 @@ while :; do
 		[ -e "$f" ] || continue
 		base=${f##*/}
 		dest="$dest_dir/$base"
-		if [ -e "$dest" ]; then
-			case $base in
-			*.*) dest="$dest_dir/${base%.*}-$(date +%s).${base##*.}" ;;
-			*) dest="$dest_dir/$base-$(date +%s)" ;;
-			esac
-		fi
-		mv -n "$f" "$dest" || continue
+		case $base in
+		?*.*) stem=${base%.*}; ext=.${base##*.} ;;
+		*) stem=$base; ext= ;;
+		esac
+		number=0
+		while :; do
+			# mv -n can report success when the destination already exists.
+			if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+				mv -nT -- "$f" "$dest" || continue 2
+				[ -e "$f" ] || break
+			fi
+			number=$((number + 1))
+			dest="$dest_dir/$stem ($number)$ext"
+		done
 
 		# Backgrounded: notify-send blocks until the notification is dismissed.
 		(
 			action=$(notify-send -a "Taildrop" -i "document-save" \
-				-A "open=Open" "File received" "$base")
+				-A "open=Open" -- "File received" "${dest##*/}")
 			[ "${action:-}" = open ] || exit 0
 			if command -v dolphin >/dev/null 2>&1; then
 				exec dolphin --select "$dest"
