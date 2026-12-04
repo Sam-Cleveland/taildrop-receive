@@ -8,7 +8,8 @@ url="https://github.com/Sam-Cleveland/taildrop-receive"
 license=('MIT')
 install="$pkgname.install"
 depends=('tailscale' 'libnotify')
-optdepends=('dolphin: reveal the received file instead of just opening its folder')
+optdepends=('dolphin: reveal the received file instead of just opening its folder'
+            'xdg-utils: open the containing folder from the notification when Dolphin is unavailable')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 sha256sums=('a131c4a625089d19a8bef71f4f61ca5efb07a9c37353253362990e02b0818f50')
 
