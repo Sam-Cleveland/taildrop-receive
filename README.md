@@ -1,90 +1,56 @@
 # taildrop-receive
 
-Every Taildrop file lands in `~/Downloads`, with a notification that has an **Open**
-button. Clicking it reveals the file in Dolphin (or opens the containing folder in
-whatever file manager `xdg-open` picks).
-
-Tailscale's Linux CLI can receive files (`tailscale file get`) but nothing listens in
-the background the way the macOS/Windows tray clients do. This is that missing piece:
-about 40 lines of POSIX shell and a systemd user unit.
-
-Part of the *Taildrop* feature of Tailscale, not affiliated with Tailscale Inc.
+A Linux desktop receiver for Tailscale's Taildrop. It runs as a systemd user
+service, saves incoming files to `~/Downloads`, and shows a notification with
+an **Open** button.
 
 ## Requirements
 
-- `tailscale` with `tailscaled` running
-- `notify-send` from `libnotify`, and a notification server that supports actions
-  (Plasma, dunst, mako and GNOME all do)
-- the Tailscale operator set, so your user (not root) may use `file get`:
-
-  ```sh
-  sudo tailscale set --operator="$USER"
-  ```
+- Linux with systemd, GNU coreutils, and a running, signed-in Tailscale instance
+- `notify-send` from libnotify and a desktop notification server that supports actions
+- Dolphin or `xdg-open` from xdg-utils for the **Open** button. Dolphin selects
+  the file. With xdg-utils, the button opens the containing folder.
+- `make` to install from source
 
 ## Install
 
-From the AUR (Arch, EndeavourOS):
-
-```sh
-paru -S taildrop-receive
-systemctl --user enable --now taildrop-receive
-```
-
-Any distro, from a clone:
+Run these commands from the repository directory as your normal user:
 
 ```sh
 make install
-sed 's|@BINDIR@|'"$HOME"'/.local/bin|' taildrop-receive.service \
-  > ~/.config/systemd/user/taildrop-receive.service
+sudo tailscale set --operator="$USER"
 systemctl --user enable --now taildrop-receive
 ```
 
-Logs: `journalctl --user -u taildrop-receive -f`.
-
-To receive while you are not logged in, also `loginctl enable-linger "$USER"` — the
-files still arrive, but the notification appears only once you are logged in.
+The operator command gives your user permission to retrieve files from the
+Tailscale inbox.
 
 ## Configuration
 
-- `TAILDROP_DIR` — where files go (default `~/Downloads`). Set it in
-  `~/.config/systemd/user/taildrop-receive.service.d/override.conf`:
+To change the download folder, run `systemctl --user edit taildrop-receive`
+and add this override:
 
-  ```ini
-  [Service]
-  Environment=TAILDROP_DIR=%h/Documents/taildrop
-  ```
-
-Name clashes get a numbered suffix, such as `photo (1).jpg`.
-
-## Notes and limits
-
-- Each file gets its own notification; the receiver keeps draining while one notification
-  sits unanswered.
-- Revealing the file uses `dolphin --select` when Dolphin is installed, otherwise
-  `xdg-open` on the folder. Other file managers that can reveal a file: add a branch to
-  the script.
-- On Wayland, `notify-send` and the file manager need the session bus and display in the
-  user manager. Plasma imports them at login; check with
-  `systemctl --user show-environment | grep -E 'WAYLAND|DISPLAY'` if notifications never
-  appear.
-- If a download fails, the service stops and reports the error in a notification and
-  the journal. The error includes the location of any staged files for manual recovery.
-  After fixing the issue, run `systemctl --user restart taildrop-receive`.
-
-## See also
-
-Sending *from* this machine: [dolphin-taildrop-git](https://aur.archlinux.org/packages/dolphin-taildrop-git)
-adds a "send via Taildrop" entry to Dolphin's context menu.
-
-## Test
-
-```sh
-make test
+```ini
+[Service]
+Environment=TAILDROP_DIR=%h/Documents/taildrop
 ```
 
-Fakes `tailscale` and `notify-send`, checks a file is delivered and that a name clash is
-renamed rather than overwritten.
+Save it, then run `systemctl --user restart taildrop-receive`.
+
+## If a download fails
+
+The service reports the error and stops. If you missed the notification or the
+desktop couldn't show it, read the error with:
+
+```sh
+journalctl --user -u taildrop-receive -n 30
+```
+
+If the error lists a staging folder, check it for files that were set aside.
+Some may be incomplete. After fixing the issue, run
+`systemctl --user restart taildrop-receive` to resume receiving.
 
 ## License
 
-MIT
+[MIT](LICENSE). This is an independent project and is not affiliated with
+Tailscale Inc.
